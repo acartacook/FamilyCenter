@@ -59,6 +59,10 @@ Calendar sync uses browser OAuth and the Google Calendar API. Connected Family N
 
 The OAuth client ID is public configuration; never put a client secret in this frontend app. Access tokens are held in memory only, so reconnect after a reload or when Google authorization expires. Calendar changes require an internet connection. This frontend-only setup does not run background sync while the app is closed.
 
+## Google Keep setup
+
+The **Google Keep** tab uses the Google Keep API. Enable **Google Keep API** in the same Google Cloud project and use the web OAuth client ID above. The Keep API is intended for eligible Google Workspace accounts and can require Workspace administrator approval for the restricted `https://www.googleapis.com/auth/keep` scope; personal Google accounts may not have API access. The app can list, create, and permanently delete Keep notes. The API currently has no note-update method, so edit existing note text in Google Keep itself. Keep authorization is requested separately from Calendar and held in memory only.
+
 ## Data and offline use
 
 Profiles, chores, rewards, daily completion state, star balances, transaction history, and uploaded custom icons are stored in the browser's local storage on that device. Uploaded PNG, JPEG, and WebP icons are resized and compressed before being saved. Data is not synced between devices. Clearing the browser's site data removes the saved family data. The service worker precaches the app shell for offline launch after the first successful online visit.
