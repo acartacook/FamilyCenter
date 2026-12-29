@@ -7,16 +7,16 @@ export type GoogleCalendarEvent = {
   end: { dateTime?: string; date?: string }
 }
 
-type GoogleTokenResponse = { access_token?: string; expires_in?: number; error?: string; error_description?: string }
-type GoogleTokenClient = { requestAccessToken: (options?: { prompt?: string }) => void }
+type TokenResponse = { access_token?: string; expires_in?: number; error?: string; error_description?: string }
+type TokenClient = { requestAccessToken: () => void }
 type GoogleIdentity = {
   oauth2: {
     initTokenClient: (options: {
       client_id: string
       scope: string
-      callback: (response: GoogleTokenResponse) => void
-      error_callback: (error: { type?: string; message?: string }) => void
-    }) => GoogleTokenClient
+      callback: (response: TokenResponse) => void
+      error_callback: (error: { message?: string }) => void
+    }) => TokenClient
   }
 }
 
@@ -28,21 +28,30 @@ declare global {
 
 const identityScript = 'https://accounts.google.com/gsi/client'
 const calendarApi = 'https://www.googleapis.com/calendar/v3'
-const calendarScope = 'https://www.googleapis.com/auth/calendar.events'
-let identityScriptPromise: Promise<void> | undefined
-let accessToken: string | undefined
-let accessTokenExpiresAt = 0
+const scope = 'https://www.googleapis.com/auth/calendar.events'
+let identityPromise: Promise<void> | undefined
+let token: string | undefined
+let expiresAt = 0
 
 export class GoogleCalendarAuthorizationError extends Error {}
 
+export function hasGoogleCalendarSession(): boolean {
+  return Boolean(token && Date.now() < expiresAt - 30_000)
+}
+
+export function clearGoogleCalendarSession(): void {
+  token = undefined
+  expiresAt = 0
+}
+
 export function loadGoogleIdentity(): Promise<void> {
   if (window.google?.accounts.oauth2) return Promise.resolve()
-  if (identityScriptPromise) return identityScriptPromise
+  if (identityPromise) return identityPromise
 
-  identityScriptPromise = new Promise((resolve, reject) => {
+  identityPromise = new Promise((resolve, reject) => {
     let script = document.querySelector<HTMLScriptElement>(`script[src="${identityScript}"]`)
     const fail = () => {
-      identityScriptPromise = undefined
+      identityPromise = undefined
       script?.remove()
       reject(new Error('Google sign-in could not be loaded. Check your connection and try again.'))
     }
@@ -50,14 +59,9 @@ export function loadGoogleIdentity(): Promise<void> {
       if (window.google?.accounts.oauth2) {
         script!.dataset.gisLoaded = 'true'
         resolve()
-      } else {
-        fail()
-      }
+      } else fail()
     }
-    if (script?.dataset.gisLoaded === 'true') {
-      loaded()
-      return
-    }
+    if (script?.dataset.gisLoaded === 'true') return loaded()
     if (!script) {
       script = document.createElement('script')
       script.src = identityScript
@@ -69,35 +73,25 @@ export function loadGoogleIdentity(): Promise<void> {
     if (window.google?.accounts.oauth2) loaded()
     else if (!script.isConnected) document.head.append(script)
   })
-
-  return identityScriptPromise
-}
-
-export function hasGoogleCalendarSession(): boolean {
-  return Boolean(accessToken && Date.now() < accessTokenExpiresAt - 30_000)
-}
-
-export function clearGoogleCalendarSession(): void {
-  accessToken = undefined
-  accessTokenExpiresAt = 0
+  return identityPromise
 }
 
 export async function requestGoogleCalendarAccess(clientId: string): Promise<void> {
   if (!window.google?.accounts.oauth2) await loadGoogleIdentity()
-  const identity = window.google?.accounts.oauth2
-  if (!identity) throw new Error('Google sign-in is not available.')
+  const oauth = window.google?.accounts.oauth2
+  if (!oauth) throw new Error('Google sign-in is not available.')
 
   await new Promise<void>((resolve, reject) => {
-    const client = identity.initTokenClient({
+    const client = oauth.initTokenClient({
       client_id: clientId,
-      scope: calendarScope,
+      scope,
       callback: response => {
         if (response.error || !response.access_token) {
           reject(new Error(response.error_description || response.error || 'Google authorization was not completed.'))
           return
         }
-        accessToken = response.access_token
-        accessTokenExpiresAt = Date.now() + Number(response.expires_in ?? 3600) * 1000
+        token = response.access_token
+        expiresAt = Date.now() + Number(response.expires_in ?? 3600) * 1000
         resolve()
       },
       error_callback: error => reject(new Error(error.message || 'Google authorization popup failed.')),
@@ -107,16 +101,12 @@ export async function requestGoogleCalendarAccess(clientId: string): Promise<voi
 }
 
 async function calendarRequest<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
-  if (!hasGoogleCalendarSession() || !accessToken) throw new GoogleCalendarAuthorizationError('Your Google session expired. Reconnect to continue syncing.')
+  if (!hasGoogleCalendarSession() || !token) throw new GoogleCalendarAuthorizationError('Your Google session expired. Reconnect to continue syncing.')
   const response = await fetch(`${calendarApi}${path}`, {
     method,
-    headers: {
-      Authorization: `Bearer ${accessToken}`,
-      ...(body ? { 'Content-Type': 'application/json' } : {}),
-    },
+    headers: { Authorization: `Bearer ${token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {}),
   })
-
   if (response.status === 401) {
     clearGoogleCalendarSession()
     throw new GoogleCalendarAuthorizationError('Your Google session expired. Reconnect to continue syncing.')

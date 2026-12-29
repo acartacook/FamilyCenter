@@ -1,5 +1,4 @@
 # Family Nest
-
 Family Nest is a family routine dashboard for tracking chores, earning stars, and redeeming rewards. It is built with React, Vite, and Tailwind CSS, and can be installed as a landscape Progressive Web App (PWA).
 
 ## Requirements

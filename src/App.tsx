@@ -1,4 +1,18 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import NotesTab from './NotesTab'
+import {
+  clearGoogleCalendarSession,
+  createPrimaryCalendarEvent,
+  deletePrimaryCalendarEvent,
+  GoogleCalendarAuthorizationError,
+  hasGoogleCalendarSession,
+  listPrimaryCalendarEvents,
+  loadGoogleIdentity,
+  requestGoogleCalendarAccess,
+  updatePrimaryCalendarEvent,
+  type GoogleCalendarEvent,
+} from './googleCalendar'
+
 import { loadFamilyStore, saveFamilyStore, type Chore, type Entry, type FamilyStore, type Reward } from './storage'
 import FamilyCalendar from './FamilyCalendar'
 import HeroArt from './HeroArt'
@@ -19,10 +33,26 @@ const parents = [
   { name: 'Alex', tint: '#fcf0d5', ink: '#77501d' },
 ]
 const parentNames = parents.map(p => p.name).join(' & ')
-const views = [{ name: 'Calendar', icon: 'calendar' }, { name: 'Chores', icon: 'list' }, { name: 'Rewards', icon: 'gift' }] as const
-const amberly = kids[0].name
-const henry = kids[1].name
+const calendarPeople = [...kids, ...parents, { name: 'Everyone', tint: '#f1edf4', ink: '#62546e' }]
+const views = [{ name: 'Calendar', icon: 'calendar' }, { name: 'Chores', icon: 'list' }, { name: 'Rewards', icon: 'gift' }, { name: 'Notes', icon: 'note' }] as const
 
+type CalendarItem = { title: string; time: string; icon: string; people: string[]; event?: GoogleCalendarEvent }
+const [amberly, henry, harrison] = kids.map(k => k.name)
+const [wesley, alex] = parents.map(p => p.name)
+const weekHighlights: CalendarItem[][] = [
+  [{ title: 'Library visit', time: '10:30', icon: 'book', people: [harrison, wesley] }],
+  [{ title: 'Piano lesson', time: '16:00', icon: 'star', people: [amberly] }],
+  [{ title: 'Soccer practice', time: '16:30', icon: 'ball', people: [henry] }],
+  [{ title: 'Library books due', time: '08:00', icon: 'book', people: [harrison] }, { title: 'School pickup', time: '15:15', icon: 'bag', people: [alex] }],
+  [{ title: 'Music club', time: '16:00', icon: 'star', people: [amberly, harrison] }],
+  [{ title: 'Family movie night', time: '19:00', icon: 'movie', people: ['Everyone'] }],
+  [{ title: 'Park playdate', time: '10:00', icon: 'sun', people: [henry, harrison] }],
+]
+const familyDinner: CalendarItem = { title: 'Family dinner', time: '18:00', icon: 'plate', people: ['Everyone'] }
+
+type Chore = { id: string; title: string; icon: string; block: number; stars: number; kids: string[] }
+type Reward = { id: string; title: string; icon: string; stars: number }
+type Entry = { id: string; kid: string; title: string; change: number; time: number; reward?: boolean; fulfilled?: boolean }
 const allKids = kids.map(k => k.name)
 const seedChores: Chore[] = [
   ['teeth', 'Brush Teeth', 0, 2], ['bed', 'Make Bed', 0, 2], ['bowl', 'Feed Cats', 0, 3],
@@ -104,6 +134,7 @@ function Line({ name, size = 20 }: { name: string; size?: number }) {
     calendar: <><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-13 5h.01m4 0h.01m4 0h.01"/></>,
     list: <><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m7 10 2 2 3-4m-5 8h2m5-5h3m-3 5h3"/></>,
     gift: <><path d="M3 8h18v4H3zm2 4v8h14v-8M12 8v12"/><path d="M12 8H8c-4 0-4-5-1-5s5 5 5 5Zm0 0h4c4 0 4-5 1-5s-5 5-5 5Z"/></>,
+    note: <><path d="M5 3h10l4 4v14H5z"/><path d="M14 3v5h5m-11 4h8m-8 4h8m-8 4h5"/></>,
     lock: <><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></>,
     check: <path d="m5 12 4 4L19 6"/>,
     close: <path d="m6 6 12 12M6 18 18 6"/>,
@@ -134,6 +165,296 @@ const field = 'min-h-11 w-full rounded-xl border border-[#ded6e5] bg-white px-3 
 const softButton = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl border border-[#e8e1ed] bg-white px-4 text-sm font-extrabold hover:bg-[#f6f0fd]'
 const primary = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl bg-[#6844a2] px-4 text-sm font-extrabold text-white hover:bg-[#573687] disabled:cursor-not-allowed disabled:bg-[#eae3f2] disabled:text-[#685878]'
 const card = 'rounded-[20px] border border-[#ebe5ed] bg-white shadow-[0_3px_12px_#44265b08]'
+
+function CalendarPeople({ names }: { names: string[] }) {
+  return <ul aria-label="Who it’s for" className="flex flex-wrap items-center gap-1">
+    {names.map(name => {
+      const person = calendarPeople.find(p => p.name === name)
+      return <li key={name} className="rounded-full px-2 py-0.5 text-xs leading-5 font-extrabold" style={{ background: person?.tint, color: person?.ink }}>{name}</li>
+    })}
+  </ul>
+}
+
+function CalendarTime({ time }: { time: string }) {
+  if (time === 'All day' || time === 'Continues') return <span className="shrink-0 text-sm font-bold text-muted">{time}</span>
+  const [hour, minute] = time.split(':').map(Number)
+  return <time dateTime={time} className="shrink-0 text-sm font-bold text-muted tabular-nums">{hour % 12 || 12}:{String(minute).padStart(2, '0')} {hour < 12 ? 'AM' : 'PM'}</time>
+}
+
+type CalendarDraft = { id?: string; title: string; description: string; allDay: boolean; start: string; end: string; startDate: string; endDate: string }
+
+function localDateKey(date: Date): string {
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+}
+
+function localDateTimeValue(value: string): string {
+  const date = new Date(value)
+  const pad = (part: number) => String(part).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
+function calendarDraft(event?: GoogleCalendarEvent, date = new Date()): CalendarDraft {
+  if (event?.start.date && event.end.date) {
+    const endDate = new Date(`${event.end.date}T12:00:00`)
+    endDate.setDate(endDate.getDate() - 1)
+    return {
+      id: event.id,
+      title: event.summary ?? '',
+      description: event.description ?? '',
+      allDay: true,
+      start: '',
+      end: '',
+      startDate: event.start.date,
+      endDate: localDateKey(endDate),
+    }
+  }
+  const start = event?.start.dateTime ? new Date(event.start.dateTime) : new Date(date)
+  if (!event?.start.dateTime) start.setHours(Math.ceil(start.getHours() / 1), 0, 0, 0)
+  const end = event?.end.dateTime ? new Date(event.end.dateTime) : new Date(start.getTime() + 60 * 60 * 1000)
+  return {
+    id: event?.id,
+    title: event?.summary ?? '',
+    description: event?.description ?? '',
+    allDay: false,
+    start: localDateTimeValue(start.toISOString()),
+    end: localDateTimeValue(end.toISOString()),
+    startDate: localDateKey(start),
+    endDate: localDateKey(start),
+  }
+}
+
+function CalendarEventEditor({ event, date, close, save, busy }: {
+  event?: GoogleCalendarEvent
+  date: Date
+  close: () => void
+  save: (draft: CalendarDraft) => Promise<void>
+  busy: boolean
+}) {
+  const [draft, setDraft] = useState(() => calendarDraft(event, date))
+  const [error, setError] = useState('')
+  return <Modal title={draft.id ? 'Edit calendar event' : 'Add calendar event'} close={close} wide>
+    <form className="grid gap-4" onSubmit={formEvent => {
+      formEvent.preventDefault()
+      if (draft.allDay ? draft.endDate < draft.startDate : new Date(draft.end) <= new Date(draft.start)) {
+        setError(draft.allDay ? 'The end date must be on or after the start date.' : 'The end time must be after the start time.')
+        return
+      }
+      setError('')
+      void save(draft)
+    }}>
+      <p className="text-sm text-muted">Changes are saved to your Google Calendar primary calendar, used here as the Nest calendar.</p>
+      <label className="grid gap-1 text-sm font-extrabold">Title<input required maxLength={120} className={field} value={draft.title} onChange={event => setDraft(old => ({ ...old, title: event.target.value }))}/></label>
+      <label className="flex min-h-10 items-center gap-2 text-sm font-extrabold"><input type="checkbox" checked={draft.allDay} onChange={event => setDraft(old => ({ ...old, allDay: event.target.checked }))}/>All-day event</label>
+      {draft.allDay ? <div className="grid gap-3 sm:grid-cols-2">
+        <label className="grid gap-1 text-sm font-extrabold">First day<input required type="date" className={field} value={draft.startDate} onChange={event => setDraft(old => ({ ...old, startDate: event.target.value }))}/></label>
+        <label className="grid gap-1 text-sm font-extrabold">Last day<input required type="date" className={field} value={draft.endDate} onChange={event => setDraft(old => ({ ...old, endDate: event.target.value }))}/></label>
+      </div> : <div className="grid gap-3 sm:grid-cols-2">
+        <label className="grid gap-1 text-sm font-extrabold">Starts<input required type="datetime-local" className={field} value={draft.start} onChange={event => setDraft(old => ({ ...old, start: event.target.value }))}/></label>
+        <label className="grid gap-1 text-sm font-extrabold">Ends<input required type="datetime-local" className={field} value={draft.end} onChange={event => setDraft(old => ({ ...old, end: event.target.value }))}/></label>
+      </div>}
+      <label className="grid gap-1 text-sm font-extrabold">Description<textarea maxLength={8000} rows={3} className={`${field} py-2`} value={draft.description} onChange={event => setDraft(old => ({ ...old, description: event.target.value }))}/></label>
+      {error && <p role="alert" className="text-sm font-bold text-[#944b38]">{error}</p>}
+      <div className="flex flex-wrap justify-end gap-2"><button type="button" className={softButton} onClick={close}>Cancel</button><button className={primary} disabled={busy}>{busy ? 'Saving…' : 'Save to Nest calendar'}</button></div>
+    </form>
+  </Modal>
+}
+
+function CalendarListItem({ item, day, canEdit, onEdit, onDelete }: {
+  item: CalendarItem
+  day: Date
+  canEdit: boolean
+  onEdit: () => void
+  onDelete: () => void
+}) {
+  return <li className="flex min-h-[70px] flex-wrap items-center gap-x-3 gap-y-1 rounded-[14px] border border-[#ede8ef] px-3 py-2.5">
+    <span className="grid size-[42px] shrink-0 place-items-center rounded-xl" style={{ background: iconTint[item.icon] ?? '#e2edf9' }}><Art name={item.icon} size={31}/></span>
+    <div className="min-w-0 grow"><p className="mb-1 leading-tight font-extrabold">{item.title}</p>{item.people.length ? <CalendarPeople names={item.people}/> : <span className="text-xs font-semibold text-muted">Google Calendar · Nest</span>}</div>
+    <CalendarTime time={item.time}/>
+    {item.event?.htmlLink && <a className="text-xs font-extrabold text-[#6844a2] underline" href={item.event.htmlLink} target="_blank" rel="noreferrer">Google</a>}
+    {canEdit && item.event && <div className="flex gap-1"><button type="button" className="min-h-9 rounded-lg border border-[#e8e1ed] px-2 text-xs font-extrabold" onClick={onEdit}>Edit</button><button type="button" className="min-h-9 rounded-lg border border-[#e8e1ed] px-2 text-xs font-extrabold text-[#944b38]" onClick={onDelete}>Delete</button></div>}
+  </li>
+}
+
+function eventIntersectsDay(event: GoogleCalendarEvent, day: Date): boolean {
+  const key = localDateKey(day)
+  const nextDate = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1)
+  if (event.start.date && event.end.date) return event.start.date <= key && event.end.date > key
+  const start = new Date(event.start.dateTime ?? '')
+  const end = new Date(event.end.dateTime ?? '')
+  return start < nextDate && end > new Date(day.getFullYear(), day.getMonth(), day.getDate())
+}
+
+function calendarItemFromEvent(event: GoogleCalendarEvent, day: Date): CalendarItem {
+  let time = 'All day'
+  if (event.start.dateTime) {
+    const start = new Date(event.start.dateTime)
+    const dayStart = new Date(day.getFullYear(), day.getMonth(), day.getDate())
+    time = start < dayStart ? 'Continues' : new Intl.DateTimeFormat('en-US', { hour: 'numeric', minute: '2-digit' }).format(start)
+  }
+  return { title: event.summary || '(No title)', time, icon: 'calendar', people: [], event }
+}
+
+function FamilyCalendar({ date }: { date: Date }) {
+  const monday = new Date(date.getFullYear(), date.getMonth(), date.getDate() - (date.getDay() + 6) % 7, 12)
+  const week = Array.from({ length: 7 }, (_, index) => new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + index, 12))
+  const nextMonday = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + 7, 12)
+  const clientId = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim() ?? ''
+  const [events, setEvents] = useState<GoogleCalendarEvent[]>([])
+  const [connected, setConnected] = useState(hasGoogleCalendarSession)
+  const [identityReady, setIdentityReady] = useState(false)
+  const [loading, setLoading] = useState(false)
+  const [saving, setSaving] = useState(false)
+  const [message, setMessage] = useState('')
+  const [draftEvent, setDraftEvent] = useState<GoogleCalendarEvent | null | undefined>(undefined)
+  const monthDay = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' })
+  const weekday = new Intl.DateTimeFormat('en-US', { weekday: 'short' })
+  const refresh = async () => {
+    if (!hasGoogleCalendarSession()) {
+      clearGoogleCalendarSession()
+      setConnected(false)
+      return
+    }
+    setLoading(true)
+    try {
+      const start = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate())
+      const end = new Date(nextMonday.getFullYear(), nextMonday.getMonth(), nextMonday.getDate())
+      setEvents(await listPrimaryCalendarEvents(start.toISOString(), end.toISOString()))
+      setConnected(true)
+      setMessage('Google Calendar synced with the Nest calendar.')
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Could not sync Google Calendar.')
+      if (error instanceof GoogleCalendarAuthorizationError) setConnected(false)
+    } finally {
+      setLoading(false)
+    }
+  }
+  useEffect(() => {
+    if (!clientId) return
+    void loadGoogleIdentity().then(() => setIdentityReady(true)).catch(error => setMessage(error instanceof Error ? error.message : 'Google sign-in could not be loaded.'))
+  }, [clientId])
+  useEffect(() => {
+    if (hasGoogleCalendarSession()) {
+      setConnected(true)
+      void refresh()
+    }
+  }, [date.getFullYear(), date.getMonth(), date.getDate()])
+  useEffect(() => {
+    if (!connected) return
+    const timer = window.setInterval(() => { if (!document.hidden) void refresh() }, 120_000)
+    const onVisible = () => { if (!document.hidden) void refresh() }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [connected, date.getFullYear(), date.getMonth(), date.getDate()])
+  const connect = async () => {
+    setLoading(true)
+    setMessage('')
+    try {
+      await requestGoogleCalendarAccess(clientId)
+      setConnected(true)
+      await refresh()
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Google authorization failed.')
+    } finally {
+      setLoading(false)
+    }
+  }
+  const saveEvent = async (draft: CalendarDraft) => {
+    setSaving(true)
+    try {
+      const body: Omit<GoogleCalendarEvent, 'id' | 'htmlLink'> = draft.allDay
+        ? { summary: draft.title.trim(), description: draft.description.trim(), start: { date: draft.startDate }, end: { date: (() => { const end = new Date(`${draft.endDate}T12:00:00`); end.setDate(end.getDate() + 1); return localDateKey(end) })() } }
+        : { summary: draft.title.trim(), description: draft.description.trim(), start: { dateTime: new Date(draft.start).toISOString() }, end: { dateTime: new Date(draft.end).toISOString() } }
+      const saved = draft.id ? await updatePrimaryCalendarEvent(draft.id, body) : await createPrimaryCalendarEvent(body)
+      setEvents(current => [...current.filter(event => event.id !== saved.id), saved].sort((a, b) => (a.start.dateTime ?? a.start.date ?? '').localeCompare(b.start.dateTime ?? b.start.date ?? '')))
+      setDraftEvent(undefined)
+      setMessage('Event saved to the Nest calendar.')
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Could not save the calendar event.')
+      if (error instanceof GoogleCalendarAuthorizationError) setConnected(false)
+    } finally {
+      setSaving(false)
+    }
+  }
+  const removeEvent = async (event: GoogleCalendarEvent) => {
+    if (!window.confirm(`Delete “${event.summary || 'Untitled event'}” from the Nest calendar? This cannot be undone.`)) return
+    setSaving(true)
+    try {
+      await deletePrimaryCalendarEvent(event.id)
+      setEvents(current => current.filter(item => item.id !== event.id))
+      setMessage('Event deleted from the Nest calendar.')
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Could not delete the calendar event.')
+      if (error instanceof GoogleCalendarAuthorizationError) setConnected(false)
+    } finally {
+      setSaving(false)
+    }
+  }
+  const disconnect = () => {
+    clearGoogleCalendarSession()
+    setConnected(false)
+    setEvents([])
+    setMessage('Google Calendar disconnected.')
+  }
+  const today = (connected
+    ? events.filter(event => eventIntersectsDay(event, date)).map(event => calendarItemFromEvent(event, date))
+    : [...weekHighlights[date.getDay()], familyDinner]).sort((a, b) => a.time.localeCompare(b.time))
+  return <>
+    <section className="relative isolate mb-5 overflow-hidden rounded-[24px] border border-[#e9def3] bg-[#f0e9fd] px-5 py-5 sm:px-7 lg:px-8">
+      <HeroArt/>
+      <div className="relative sm:max-w-[calc(100%-250px)]">
+        <span className="inline-flex items-center gap-1.5 rounded-full bg-white/75 px-2.5 py-1 text-xs font-black tracking-[0.12em] text-[#634498] uppercase"><Line name="calendar" size={14}/>Family schedule</span>
+        <h1 className="mt-2 text-[32px] leading-[1.05] font-black tracking-tight sm:text-[41px]">Family calendar</h1>
+        <p className="mt-2 text-base font-semibold text-muted">See who’s doing what, today and through Sunday.</p>
+      </div>
+    </section>
+    <section className={`${card} mb-5 flex flex-wrap items-center justify-between gap-3 p-3 sm:p-4`}>
+      <div className="min-w-0 grow"><p className="font-extrabold">{connected ? 'Nest calendar connected' : 'Sync with Google Calendar'}</p><p className="text-sm text-muted">{connected ? 'Events from your Google primary calendar are added to Today and This week.' : 'Connect your Google primary calendar to sync events into the family schedule.'}</p></div>
+      {connected
+        ? <div className="flex flex-wrap gap-2"><button type="button" className={softButton} disabled={loading || saving} onClick={() => void refresh()}>{loading ? 'Syncing…' : 'Sync now'}</button><button type="button" className={primary} disabled={saving} onClick={() => setDraftEvent(null)}>+ Add event</button><button type="button" className={softButton} disabled={saving} onClick={disconnect}>Disconnect</button></div>
+        : <button type="button" className={primary} disabled={!clientId || !identityReady || loading} onClick={() => void connect()}>{loading ? 'Connecting…' : !clientId ? 'Setup required' : !identityReady ? 'Loading Google…' : 'Connect Google Calendar'}</button>}
+    </section>
+    {!clientId && <p className="mb-4 rounded-xl bg-[#fff3d7] p-3 text-sm font-semibold text-[#77501d]">Set <strong>VITE_GOOGLE_CLIENT_ID</strong> in your local <strong>.env.local</strong>, enable the Google Calendar API, and authorize the app origin in Google Cloud Console.</p>}
+    {message && <p role="status" className={`mb-4 rounded-xl p-3 text-sm font-semibold ${message.toLowerCase().includes('could not') || message.toLowerCase().includes('expired') || message.toLowerCase().includes('failed') ? 'bg-[#faeae3] text-[#944b38]' : 'bg-[#e8f3e9] text-[#376449]'}`}>{message}</p>}
+    <div className="grid items-start gap-4 md:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-5">
+      <section aria-labelledby="calendar-today" className={`${card} overflow-hidden`}>
+        <div className="flex items-center gap-3 bg-[#fff3d7] px-4 py-3 text-[#88521d]">
+          <span className="grid size-10 shrink-0 place-items-center rounded-[13px] bg-white/65"><Art name="sun" size={29}/></span>
+          <div className="grow"><h2 id="calendar-today" className="text-xl leading-tight font-black">Today</h2><p className="text-sm font-bold">{date.toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' })}</p></div>
+          <span className="shrink-0 rounded-full bg-white/75 px-2.5 py-1 text-xs font-black">{today.length} on the list</span>
+        </div>
+        <ul className="grid gap-2 p-3">
+          {today.length === 0 && <li className="p-3 text-sm font-semibold text-muted">No events scheduled for today.</li>}
+          {today.map((item, index) => <CalendarListItem key={item.event?.id ?? `${item.title}-${index}`} item={item} day={date} canEdit={connected} onEdit={() => setDraftEvent(item.event ?? null)} onDelete={() => { if (item.event) void removeEvent(item.event) }}/>) }
+        </ul>
+      </section>
+      <section aria-labelledby="calendar-week" className={`${card} overflow-hidden`}>
+        <div className="flex items-center gap-3 bg-[#eaeafa] px-4 py-3 text-[#57578f]">
+          <span className="grid size-10 shrink-0 place-items-center rounded-[13px] bg-white/65"><Line name="calendar" size={23}/></span>
+          <div><h2 id="calendar-week" className="text-xl leading-tight font-black">This week</h2><p className="text-sm font-bold">{monthDay.formatRange(week[0], week[6])} · Highlights</p></div>
+        </div>
+        <div className="divide-y divide-[#ede8ef] px-3 sm:px-4">
+          {week.map(day => {
+            const isToday = dayKey(day) === dayKey(date)
+            const dayItems = connected
+              ? events.filter(event => eventIntersectsDay(event, day)).map(event => calendarItemFromEvent(event, day))
+              : weekHighlights[day.getDay()]
+            return <div key={dayKey(day)} aria-current={isToday ? 'date' : undefined} className="grid grid-cols-[3.25rem_minmax(0,1fr)] items-start gap-3 py-2.5">
+              <h3 className={`grid justify-items-center rounded-xl py-1 text-sm leading-tight font-extrabold ${isToday ? 'bg-[#f0e9fd] text-[#634498]' : 'text-muted'}`}><span>{weekday.format(day)}</span><span className="text-lg font-black tabular-nums">{day.getDate()}</span></h3>
+              <ul className="grid gap-2">
+                {dayItems.length === 0 && <li className="py-2 text-xs font-medium text-muted">No events</li>}
+                {dayItems.map((item, index) => <CalendarListItem key={item.event?.id ?? `${dayKey(day)}-${item.title}-${index}`} item={item} day={day} canEdit={connected} onEdit={() => setDraftEvent(item.event ?? null)} onDelete={() => { if (item.event) void removeEvent(item.event) }}/>) }
+              </ul>
+            </div>
+          })}
+        </div>
+      </section>
+    </div>
+    {draftEvent !== undefined && <CalendarEventEditor key={draftEvent?.id ?? 'new-event'} event={draftEvent ?? undefined} date={date} close={() => setDraftEvent(undefined)} save={saveEvent} busy={saving}/>}
+  </>
+}
 
 function Stars({ value, label = false }: { value: number; label?: boolean }) {
   return <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#fff1cf] px-2.5 py-1 text-sm leading-5 font-extrabold text-[#77501d]"><Art name="star" size={16}/>{value}{label ? ' Stars' : ''}</span>
@@ -351,7 +672,7 @@ export default function App() {
     </header>
 
     <main className="mx-auto max-w-[1440px] px-4 pt-5 pb-44 sm:px-7 lg:px-10 lg:pt-7">
-      {view === 'Calendar' ? <FamilyCalendar date={date}/> : <section className="relative isolate mb-6 overflow-hidden rounded-[24px] border border-[#e9def3] bg-[var(--tint)] px-5 py-5 sm:px-7 lg:px-8">
+      {view === 'Calendar' ? <FamilyCalendar date={date}/> : view === 'Notes' ? <NotesTab/> : <section className="relative isolate mb-6 overflow-hidden rounded-[24px] border border-[#e9def3] bg-[var(--tint)] px-5 py-5 sm:px-7 lg:px-8">
         <HeroArt/>
         <div className="relative sm:max-w-[calc(100%-250px)]">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-white/75 px-2.5 py-1 text-xs font-black tracking-[0.12em] text-[var(--accent)] uppercase"><Line name={view === 'Rewards' ? 'gift' : 'sparkle'} size={14}/>{view === 'Rewards' ? 'The reward shop' : chosen ? 'Daily routine' : 'Family overview'}</span>
@@ -390,7 +711,7 @@ export default function App() {
         </div>
       </>}
 
-      {!chosen && view !== 'Calendar' && <section>
+      {!chosen && view !== 'Calendar' && view !== 'Notes' && <section>
         <h2 className="mb-1 text-[25px] font-black tracking-tight">{view === 'Chores' ? 'Today’s family progress' : 'Who’s shopping?'}</h2>
         <p className="mb-3 text-sm font-semibold text-muted">{view === 'Chores' ? 'Tap a profile to see their chores.' : 'Choose a profile to see what their stars can buy.'}</p>
         <div className="grid gap-4 sm:grid-cols-3">{kids.map(k => {
