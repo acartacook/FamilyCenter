@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import NotesTab from './NotesTab'
 import { loadFamilyStore, saveFamilyStore, type Chore, type Entry, type FamilyStore, type Reward } from './storage'
 import FamilyCalendar from './FamilyCalendar'
 import HeroArt from './HeroArt'
-
 const blocks = [
   { name: 'Morning', subtitle: 'A bright start', icon: 'sun', tint: '#fff3d7', ink: '#88521d', fill: '#e6a240' },
   { name: 'After School', subtitle: 'Afternoon reset', icon: 'bag', tint: '#e8f3e8', ink: '#376449', fill: '#629a72' },
@@ -19,7 +19,7 @@ const parents = [
   { name: 'Alex', tint: '#fcf0d5', ink: '#77501d' },
 ]
 const parentNames = parents.map(p => p.name).join(' & ')
-const views = [{ name: 'Calendar', icon: 'calendar' }, { name: 'Chores', icon: 'list' }, { name: 'Rewards', icon: 'gift' }] as const
+const views = [{ name: 'Calendar', icon: 'calendar' }, { name: 'Chores', icon: 'list' }, { name: 'Rewards', icon: 'gift' }, { name: 'Notes', icon: 'note' }] as const
 const amberly = kids[0].name
 const henry = kids[1].name
 
@@ -104,6 +104,7 @@ function Line({ name, size = 20 }: { name: string; size?: number }) {
     calendar: <><rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-13 5h.01m4 0h.01m4 0h.01"/></>,
     list: <><rect x="4" y="4" width="16" height="16" rx="3"/><path d="m7 10 2 2 3-4m-5 8h2m5-5h3m-3 5h3"/></>,
     gift: <><path d="M3 8h18v4H3zm2 4v8h14v-8M12 8v12"/><path d="M12 8H8c-4 0-4-5-1-5s5 5 5 5Zm0 0h4c4 0 4-5 1-5s-5 5-5 5Z"/></>,
+    note: <><path d="M5 3h10l4 4v14H5z"/><path d="M14 3v5h5m-11 4h8m-8 4h8m-8 4h5"/></>,
     lock: <><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3m-4 4v3"/></>,
     check: <path d="m5 12 4 4L19 6"/>,
     close: <path d="m6 6 12 12M6 18 18 6"/>,
@@ -351,7 +352,7 @@ export default function App() {
     </header>
 
     <main className="mx-auto max-w-[1440px] px-4 pt-5 pb-44 sm:px-7 lg:px-10 lg:pt-7">
-      {view === 'Calendar' ? <FamilyCalendar date={date}/> : <section className="relative isolate mb-6 overflow-hidden rounded-[24px] border border-[#e9def3] bg-[var(--tint)] px-5 py-5 sm:px-7 lg:px-8">
+      {view === 'Calendar' ? <FamilyCalendar date={date}/> : view === 'Notes' ? <NotesTab/> : <section className="relative isolate mb-6 overflow-hidden rounded-[24px] border border-[#e9def3] bg-[var(--tint)] px-5 py-5 sm:px-7 lg:px-8">
         <HeroArt/>
         <div className="relative sm:max-w-[calc(100%-250px)]">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-white/75 px-2.5 py-1 text-xs font-black tracking-[0.12em] text-[var(--accent)] uppercase"><Line name={view === 'Rewards' ? 'gift' : 'sparkle'} size={14}/>{view === 'Rewards' ? 'The reward shop' : chosen ? 'Daily routine' : 'Family overview'}</span>
@@ -390,7 +391,7 @@ export default function App() {
         </div>
       </>}
 
-      {!chosen && view !== 'Calendar' && <section>
+      {!chosen && view !== 'Calendar' && view !== 'Notes' && <section>
         <h2 className="mb-1 text-[25px] font-black tracking-tight">{view === 'Chores' ? 'Today’s family progress' : 'Who’s shopping?'}</h2>
         <p className="mb-3 text-sm font-semibold text-muted">{view === 'Chores' ? 'Tap a profile to see their chores.' : 'Choose a profile to see what their stars can buy.'}</p>
         <div className="grid gap-4 sm:grid-cols-3">{kids.map(k => {
