@@ -331,15 +331,6 @@ export default function FamilyCalendar({ date }: { date: Date }) {
   const todayEvents = calendarEvents.filter(event => eventIntersectsDay(event, date)).sort((a, b) => (a.start.dateTime ?? a.start.date ?? '').localeCompare(b.start.dateTime ?? b.start.date ?? ''))
   const tomorrowEvents = calendarEvents.filter(event => eventIntersectsDay(event, tomorrow)).sort((a, b) => (a.start.dateTime ?? a.start.date ?? '').localeCompare(b.start.dateTime ?? b.start.date ?? ''))
   return <>
-    <section className="relative isolate mb-5 overflow-hidden rounded-[24px] border border-[#e9def3] bg-[#f0e9fd] px-5 py-5 sm:px-7 lg:px-8">
-      <HeroArt/>
-      <div className="relative sm:max-w-[calc(100%-250px)]">
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-white/75 px-2.5 py-1 text-xs font-black tracking-[0.12em] text-[#634498] uppercase"><CalendarGlyph name="calendar" size={14}/>Family schedule</span>
-        <h1 className="mt-2 text-[32px] leading-[1.05] font-black tracking-tight sm:text-[41px]">Family calendar</h1>
-        <p className="mt-2 text-base font-semibold text-[#746b7b]">See who’s doing what, today and through Sunday.</p>
-      </div>
-    </section>
-
     <div className={`${card} mb-5 flex flex-wrap items-center justify-between gap-3 p-3 sm:p-4`}>
       <div className="min-w-0 grow">
         <p className="font-extrabold">{connected ? 'Connected to your Google Calendar primary calendar' : 'Google Calendar sync'}</p>

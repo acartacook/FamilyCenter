@@ -7,6 +7,7 @@ export type FamilyProfile = {
   hair: string
   shirt: string
   start: number
+  group: 'younger' | 'older'
 }
 
 export type Chore = { id: string; title: string; icon: string; block: number; stars: number; kids: string[] }
@@ -15,7 +16,7 @@ export type Entry = { id: string; kid: string; title: string; change: number; ti
 export type Activity = { balances: Record<string, number>; done: Record<string, number>; entries: Entry[] }
 
 export type FamilyStore = {
-  version: 1
+  version: 4
   day: string
   profiles: FamilyProfile[]
   activeProfile: string
@@ -34,6 +35,7 @@ function isProfile(value: unknown): value is FamilyProfile {
   return isRecord(value)
     && ['name', 'tint', 'ink', 'line', 'skin', 'hair', 'shirt'].every(key => typeof value[key] === 'string')
     && typeof value.start === 'number'
+    && (value.group === undefined || value.group === 'younger' || value.group === 'older')
 }
 
 function isChore(value: unknown): value is Chore {
@@ -71,7 +73,7 @@ function isEntry(value: unknown): value is Entry {
 }
 
 function isFamilyStore(value: unknown): value is FamilyStore {
-  if (!isRecord(value) || value.version !== 1) return false
+  if (!isRecord(value) || (value.version !== 1 && value.version !== 2 && value.version !== 3 && value.version !== 4)) return false
   const activity = value.activity
   return typeof value.day === 'string'
     && /^\d{4}-\d{2}-\d{2}$/.test(value.day)
@@ -102,7 +104,16 @@ export function loadFamilyStore(defaults: FamilyStore, today: string): FamilySto
     const saved: unknown = JSON.parse(raw)
     if (!isFamilyStore(saved)) return defaults
 
-    const migrated = { ...saved, rewards: saved.rewards.map(reward => ({ ...reward, kids: reward.kids ?? saved.profiles.map(profile => profile.name) })) }
+    const profiles = saved.profiles.map(profile => ({
+      ...profile,
+      group: saved.version < 4 ? (profile.name === 'Harrison' ? 'younger' as const : 'older' as const) : profile.group ?? (profile.name === 'Harrison' ? 'younger' as const : 'older' as const),
+    }))
+    const migrated: FamilyStore = {
+      ...saved,
+      version: 4,
+      profiles,
+      rewards: saved.rewards.map(reward => ({ ...reward, kids: reward.kids ?? profiles.map(profile => profile.name) })),
+    }
     return migrated.day === today
       ? migrated
       : { ...migrated, day: today, activity: { ...migrated.activity, done: {} } }

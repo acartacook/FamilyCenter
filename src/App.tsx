@@ -1,8 +1,10 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { isLegacyImageIcon, loadIcon, saveIcon, saveLegacyIcon } from './iconStore'
 import NotesTab from './NotesTab'
-import { loadFamilyStore, saveFamilyStore, type Chore, type Entry, type FamilyStore, type Reward } from './storage'
+import { loadFamilyStore, saveFamilyStore, type Chore, type Entry, type FamilyProfile, type FamilyStore, type Reward } from './storage'
 import FamilyCalendar from './FamilyCalendar'
 import HeroArt from './HeroArt'
+import StarterKit from './StarterKit'
 const blocks = [
   { name: 'Morning', subtitle: 'A bright start', icon: 'sun', tint: '#fff3d7', ink: '#88521d', fill: '#e6a240' },
   { name: 'After School', subtitle: 'Afternoon reset', icon: 'bag', tint: '#e8f3e8', ink: '#376449', fill: '#629a72' },
@@ -10,9 +12,9 @@ const blocks = [
 ] as const
 
 const kids = [
-  { name: 'Amberly', tint: '#f0e9fd', ink: '#634498', line: '#9b77d1', skin: '#f3bb91', hair: '#663f38', shirt: '#9b75ce', start: 24 },
-  { name: 'Henry', tint: '#e8f3e9', ink: '#376744', line: '#6fa47b', skin: '#b57454', hair: '#352c31', shirt: '#6da580', start: 12 },
-  { name: 'Harrison', tint: '#faeae3', ink: '#944b38', line: '#ce896f', skin: '#f2b084', hair: '#a04e30', shirt: '#db816e', start: 8 },
+  { name: 'Amberly', tint: '#f0e9fd', ink: '#634498', line: '#9b77d1', skin: '#f3bb91', hair: '#663f38', shirt: '#9b75ce', start: 24, group: 'older' as const },
+  { name: 'Henry', tint: '#e8f3e9', ink: '#376744', line: '#6fa47b', skin: '#b57454', hair: '#352c31', shirt: '#6da580', start: 12, group: 'older' as const },
+  { name: 'Harrison', tint: '#faeae3', ink: '#944b38', line: '#ce896f', skin: '#f2b084', hair: '#a04e30', shirt: '#db816e', start: 8, group: 'younger' as const },
 ]
 const parents = [
   { name: 'Wesley', tint: '#e2edf9', ink: '#365c81' },
@@ -43,6 +45,29 @@ const iconOptions = [
 ]
 const iconTint: Record<string, string> = { teeth: '#eae4fc', bed: '#fae6dc', bowl: '#fcf0d5', bag: '#e0efe3', book: '#ede5fc', plant: '#e3f0e5', plate: '#e2edf9', shirt: '#f8e5ee', moon: '#e9e8fa', sun: '#fff3d7', screen: '#eae4fc', pizza: '#fae6dc', ice: '#f8e5ee', movie: '#e2edf9', ball: '#e0efe3' }
 
+function ArtImage({ name, size, className }: { name: string; size: number; className?: string }) {
+  const [source, setSource] = useState(() => name.startsWith('/Icons/') || isLegacyImageIcon(name) ? name : '')
+  useEffect(() => {
+    if (!name.startsWith('idb:')) {
+      setSource(name.startsWith('/Icons/') || isLegacyImageIcon(name) ? name : '')
+      return
+    }
+    let objectUrl = ''
+    let live = true
+    void loadIcon(name).then(blob => {
+      if (!live || !blob) return
+      objectUrl = URL.createObjectURL(blob)
+      setSource(objectUrl)
+    }).catch(() => { if (live) setSource('') })
+    return () => {
+      live = false
+      if (objectUrl) URL.revokeObjectURL(objectUrl)
+    }
+  }, [name])
+  if (!source) return <span aria-hidden="true" className={`grid shrink-0 place-items-center rounded-xl bg-[#f0e9fd] text-3xl ${className ?? ''}`} style={{ width: size, height: size }}>★</span>
+  return <img aria-hidden="true" src={source} width={size} height={size} className={className} style={{ width: size, height: size, objectFit: 'contain' }}/>
+}
+
 async function makeLocalIcon(file: File): Promise<string> {
   const supportedTypes = ['image/png', 'image/jpeg', 'image/webp']
   if (!supportedTypes.includes(file.type)) throw new Error('Choose a PNG, JPEG, or WebP image.')
@@ -50,7 +75,7 @@ async function makeLocalIcon(file: File): Promise<string> {
 
   const bitmap = await createImageBitmap(file)
   try {
-    const maxSize = 192
+    const maxSize = 512
     const scale = Math.min(maxSize / bitmap.width, maxSize / bitmap.height, 1)
     const canvas = document.createElement('canvas')
     canvas.width = Math.max(1, Math.round(bitmap.width * scale))
@@ -58,25 +83,16 @@ async function makeLocalIcon(file: File): Promise<string> {
     const context = canvas.getContext('2d')
     if (!context) throw new Error('Image processing is unavailable in this browser.')
     context.drawImage(bitmap, 0, 0, canvas.width, canvas.height)
-    const blob = await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(result => result ? resolve(result) : reject(new Error('Could not compress this image.')), 'image/webp', 0.78)
-    })
-    if (blob.size > 48 * 1024) throw new Error('The compressed icon is too large. Choose a simpler image.')
-    return await new Promise<string>((resolve, reject) => {
-      const reader = new FileReader()
-      reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('Could not save the image.'))
-      reader.onerror = () => reject(new Error('Could not read the selected image.'))
-      reader.readAsDataURL(blob)
-    })
+    const blob = await new Promise<Blob>((resolve, reject) => canvas.toBlob(result => result ? resolve(result) : reject(new Error('Could not compress this image.')), 'image/webp', 0.82))
+    if (blob.size > 4 * 1024 * 1024) throw new Error('The resized icon is still too large to save. Choose a smaller image.')
+    return await saveIcon(blob)
   } finally {
     bitmap.close()
   }
 }
 
 function Art({ name, size = 34, className }: { name: string; size?: number; className?: string }) {
-  if (/^data:image\/(webp|png|jpeg);base64,/.test(name)) {
-    return <img aria-hidden="true" src={name} width={size} height={size} className={className} style={{ width: size, height: size, objectFit: 'contain' }}/>
-  }
+  if (name.startsWith('idb:') || isLegacyImageIcon(name) || name.startsWith('/Icons/')) return <ArtImage name={name} size={size} className={className}/>
   const drawings: Record<string, ReactNode> = {
     teeth: <><path fill="#a68cde" stroke="#7254a8" d="m11 33 13-15 4 4-13 15a3 3 0 0 1-4-4Z"/><path fill="#fdfaff" stroke="#7254a8" d="m23 17 8-9a3 3 0 0 1 4 0l4 4-11 12Z"/><path stroke="#a68cde" d="m27 14 4 4m0-8 4 4"/><path stroke="#7254a8" d="M10 12v8m-4-4h8m24 11v6m-3-3h6"/></>,
     bed: <><path fill="#e99882" stroke="#a45d4e" d="M8 26h28a4 4 0 0 1 4 4v4H8Z"/><path fill="#fff8eb" stroke="#a45d4e" d="M10 26v-6h8a4 4 0 0 1 4 4v2Z"/><path fill="#f5c3a5" stroke="#a45d4e" d="M22 26v-5h13a5 5 0 0 1 5 5v3H22Z"/><path stroke="#a45d4e" d="M8 16v22m32-4v4"/></>,
@@ -144,7 +160,7 @@ function Progress({ value, max, color, title }: { value: number; max: number; co
   return <div role="progressbar" aria-label={title} aria-valuemin={0} aria-valuemax={max || 1} aria-valuenow={Math.max(0, Math.min(value, max))} className="h-2 overflow-hidden rounded-full bg-black/[0.07]"><div className="h-full rounded-full transition-[width] duration-300" style={{ background: color, width: `${max ? Math.max(0, Math.min(100, value / max * 100)) : 0}%` }}/></div>
 }
 
-function Modal({ title, children, close, wide = false }: { title: string; children: ReactNode; close: () => void; wide?: boolean }) {
+function Modal({ title, children, close, wide = false, compact = false }: { title: string; children: ReactNode; close: () => void; wide?: boolean; compact?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const dialog = ref.current
@@ -152,7 +168,7 @@ function Modal({ title, children, close, wide = false }: { title: string; childr
     return () => { dialog?.close() }
   }, [])
   return <dialog ref={ref} aria-labelledby="dialog-title" onCancel={event => { event.preventDefault(); close() }} onClick={event => { if (event.target === event.currentTarget) close() }} className={`m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] overflow-y-auto rounded-[24px] bg-[#faf8fc] p-0 text-ink shadow-2xl backdrop:bg-[#251934]/45 ${wide ? 'max-w-[740px]' : 'max-w-[420px]'}`}>
-    <div className="p-5 sm:p-6"><div className="mb-4 flex items-center justify-between gap-3"><h2 id="dialog-title" className="text-2xl font-black">{title}</h2><button type="button" aria-label="Close dialog" className={`${softButton} w-11 shrink-0 px-0`} onClick={close}><Line name="close"/></button></div>{children}</div>
+    <div className="p-5 sm:p-6"><div className="mb-4 flex items-center justify-between gap-3"><h2 id="dialog-title" className={`${compact ? 'text-[17px]' : 'text-2xl'} font-black`}>{title}</h2><button type="button" aria-label="Close dialog" className={`${softButton} w-11 shrink-0 px-0`} onClick={close}><Line name="close"/></button></div>{children}</div>
   </dialog>
 }
 
@@ -167,10 +183,13 @@ function Pin({ unlock, close }: { unlock: () => void; close: () => void }) {
   </Modal>
 }
 
-type AdminTab = 'Chores' | 'Rewards' | 'Star History' | 'Adjust Stars'
-function Admin({ chores, rewards, entries, balances, initialKid, saveChore, saveReward, deleteChore, deleteReward, fulfill, adjust, close }: {
+type AdminTab = 'Chores' | 'Rewards' | 'Profiles' | 'Star History' | 'Adjust Stars'
+function Admin({ chores, rewards, profiles, entries, balances, initialKid, saveChore, saveReward, saveProfileGroup, addStarterItems, deleteChore, deleteReward, fulfill, adjust, close }: {
   chores: Chore[]; rewards: Reward[]; entries: Entry[]; balances: Record<string, number>;
+  profiles: FamilyProfile[]
   initialKid: string;
+  saveProfileGroup: (name: string, group: FamilyProfile['group']) => void
+  addStarterItems: (name: string, chores: Array<{ title: string; icon: string; block: number; stars: number }>, rewards: Array<{ title: string; icon: string; stars: number }>, replaceIcons: string[]) => void
   saveChore: (item: Chore) => void; saveReward: (item: Reward) => void; fulfill: (id: string) => void;
   deleteChore: (id: string) => void; deleteReward: (id: string) => void;
   adjust: (kid: string, change: number, note: string) => void; close: () => void
@@ -182,14 +201,24 @@ function Admin({ chores, rewards, entries, balances, initialKid, saveChore, save
   const [direction, setDirection] = useState(1)
   const [feedback, setFeedback] = useState('')
   const [uploadingIcon, setUploadingIcon] = useState(false)
+  const [starterOpen, setStarterOpen] = useState(false)
   const editingChore = item && 'block' in item
   const editing = tab === 'Chores' || tab === 'Rewards'
-  return <Modal title="Parent Mode" close={close} wide>
+  return <>
+  <Modal title="Parent Mode" close={close} wide>
     <p className="mb-4 text-sm text-muted"><strong className="text-ink">{parentNames}</strong> · Changes are saved on this device.</p>
-    <div className="mb-5 flex flex-wrap gap-2" aria-label="Parent tools">{(['Chores', 'Rewards', 'Star History', 'Adjust Stars'] as const).map(t => <button key={t} aria-pressed={tab === t} className={tab === t ? primary : softButton} onClick={() => { setTab(t); setItem(null); setFeedback('') }}>{t}</button>)}</div>
+    <div className="mb-5 flex flex-wrap gap-2" aria-label="Parent tools">{(['Chores', 'Rewards', 'Profiles', 'Star History', 'Adjust Stars'] as const).map(t => <button key={t} aria-pressed={tab === t} className={tab === t ? primary : softButton} onClick={() => { setTab(t); setItem(null); setFeedback('') }}>{t}</button>)}</div>
+    {tab === 'Profiles' && <>
+      <h3 className="mb-3 text-lg font-black">Choose a view for each child</h3>
+      <ul className="grid gap-3 sm:grid-cols-3">{kids.map(child => {
+        const group = profiles.find(profile => profile.name === child.name)?.group ?? 'older'
+        return <li key={child.name} className={`${card} grid gap-3 p-4`}><div className="flex items-center gap-3"><Avatar kid={child}/><strong className="text-lg">{child.name}</strong></div><label className="grid gap-1 text-sm font-extrabold">Kid experience<select className={field} value={group} onChange={event => saveProfileGroup(child.name, event.target.value as FamilyProfile['group'])}><option value="younger">Younger</option><option value="older">Older</option></select></label><p className="text-xs text-muted">Only parents can change this setting in Parent Mode.</p></li>
+      })}</ul>
+    </>}
     {editing && <label className="mb-4 grid max-w-sm gap-1 text-sm font-extrabold">Managing {tab.toLowerCase()} for<select className={field} value={managedKid} onChange={event => setManagedKid(event.target.value)}>{kids.map(child => <option key={child.name} value={child.name}>{child.name}</option>)}</select></label>}
     {feedback && <p role="status" className="mb-3 font-bold text-[#376449]">{feedback}</p>}
     {editing && !item && <>
+      <button className={`${softButton} mb-2`} onClick={() => setStarterOpen(true)}>Add starter items</button>
       <button className={`${primary} mb-3`} onClick={() => { setFeedback(''); setItem(tab === 'Chores' ? { id: '', title: '', icon: 'teeth', block: 0, stars: 2, kids: [managedKid] } : { id: '', title: '', icon: 'star', stars: 10, kids: [managedKid] }) }}>+ Add {tab === 'Chores' ? 'chore' : 'reward'} for {managedKid}</button>
       <ul className="grid gap-2">{(tab === 'Chores' ? chores.filter(row => row.kids.includes(managedKid)) : rewards.filter(row => row.kids.includes(managedKid))).map((row: Chore | Reward) => <li key={row.id} className={`${card} flex flex-wrap items-center gap-3 px-3 py-2`}><Art name={row.icon}/><div className="min-w-0 grow"><strong className="block break-words">{row.title}</strong><p className="text-sm text-muted">{'block' in row ? `${blocks[row.block].name} · ` : ''}{row.stars} stars</p><p className="text-xs text-muted">For: {row.kids.join(', ')}</p></div><button className={softButton} aria-label={`Edit ${row.title}`} onClick={() => { setFeedback(''); setItem(row) }}>Edit</button><button className={`${softButton} text-[#944b38]`} aria-label={`Delete ${row.title}`} onClick={() => { if (window.confirm(`Delete ${row.title} from ${managedKid}’s ${tab.toLowerCase()} list?`)) { tab === 'Chores' ? deleteChore(row.id) : deleteReward(row.id) } }}>Delete</button></li>)}</ul>
     </>}
@@ -244,6 +273,107 @@ function Admin({ chores, rewards, entries, balances, initialKid, saveChore, save
       <button className={`${primary} justify-self-start`}>Apply adjustment</button>
     </form>}
   </Modal>
+  {starterOpen && <StarterKit child={managedKid} chores={chores} rewards={rewards} close={() => setStarterOpen(false)} add={(starterChores, starterRewards, replaceIcons) => addStarterItems(managedKid, starterChores, starterRewards, replaceIcons)}/>}
+  </>
+}
+
+function PictureProgress({ value, max, color }: { value: number; max: number; color: string }) {
+  const percent = max ? Math.min(100, value / max * 100) : 0
+  return <div role="progressbar" aria-label="Today's chore progress" aria-valuemin={0} aria-valuemax={max || 1} aria-valuenow={value} className="flex min-h-10 items-center gap-2 rounded-2xl border-2 border-[#ebe5ed] bg-white p-2">
+    <img src="/Icons/chores/brush-teeth.png" alt="" className="size-[34px] shrink-0 object-contain"/>
+    <div className="h-[22px] min-w-0 grow overflow-hidden rounded-full bg-[#eeeaf1]" aria-hidden="true"><div className="h-full rounded-full transition-[width] duration-500" style={{ width: `${percent}%`, background: color }}/></div>
+    <img src="/Icons/star-earned.svg" alt="" className="size-7 shrink-0 object-contain"/>
+    <span className="shrink-0 text-[11px] font-black tabular-nums">{value}/{max}</span>
+  </div>
+}
+
+function YoungerChores({ kid, chores, done, day, count, completedChore, celebratingSection, onChoreTap }: {
+  kid: string
+  chores: Chore[]
+  done: Record<string, number>
+  day: string
+  count: (name: string, items: Chore[]) => number
+  completedChore: string | null
+  celebratingSection: string | null
+  onChoreTap: (chore: Chore, button: HTMLButtonElement) => void
+}) {
+  const routineBlocks = [
+    { name: 'Morning', subtitle: 'A bright start', icon: 'sun', tint: '#fff3d7', ink: '#88521d', line: '#e6a240' },
+    { name: 'After School', subtitle: 'Afternoon reset', icon: 'bag', tint: '#e8f3e8', ink: '#376449', line: '#629a72' },
+    { name: 'Evening', subtitle: 'Wind-down time', icon: 'moon', tint: '#eaeafa', ink: '#57578f', line: '#8282bc' },
+  ] as const
+  const completed = count(kid, chores)
+  return <>
+    <section className="mb-5 rounded-[24px] border border-[#e9def3] bg-[var(--tint)] p-5 sm:p-6">
+      <p className="text-[20px] font-black uppercase tracking-[.12em] text-[var(--accent)]">{kid}</p>
+
+      <PictureProgress value={completed} max={chores.length} color="var(--line)"/>
+    </section>
+    <div className="grid gap-5">
+      {routineBlocks.map(block => {
+        const group = chores.filter(chore => chore.block === blockIndex(block.name))
+        const completedCount = count(kid, group)
+        const allDone = group.length > 0 && completedCount === group.length
+        return <section key={block.name} aria-label={`${block.name} chores`} className="overflow-hidden rounded-[24px] border-2 border-[#ebe5ed] bg-white shadow-[0_3px_12px_#44265b08]">
+          <header className="flex min-h-[68px] items-center gap-3 px-3 py-2 sm:px-4" style={{ background: block.tint, color: block.ink }}>
+            <Art name={block.icon} size={53}/>
+            <div className="min-w-0 grow"><h2 className="text-[21px] font-black">{block.name}</h2><p className="text-[13px] font-bold">{block.subtitle}</p></div>
+            <span className="rounded-full bg-white/80 px-3 py-1.5 text-[13px] font-black">{completedCount}/{group.length}</span>
+            {celebratingSection === block.name && <span className="younger-completion-overlay rounded-full bg-white px-2 py-1 text-[13px] font-black text-[#376449]">All done! 🎉</span>}
+            {allDone && celebratingSection !== block.name && <span className="rounded-full bg-white/75 px-2 py-1 text-[11px] font-black">Finished!</span>}
+          </header>
+          <div className="grid grid-cols-2 gap-3 p-3 md:gap-4 md:p-4 xl:grid-cols-3">
+            {group.length === 0 && <p className="col-span-full p-4 text-lg font-bold text-muted">No chores in this routine yet.</p>}
+            {group.map(chore => {
+              const earned = done[completionKey(day, kid, chore.id)]
+              const isDone = earned !== undefined
+              return <button key={chore.id} type="button" aria-pressed={isDone} aria-label={`${chore.title}, worth ${chore.stars} stars${isDone ? ', completed' : ''}`} onClick={event => onChoreTap(chore, event.currentTarget)} className={`relative flex min-h-[210px] min-w-0 flex-col items-center justify-between overflow-hidden rounded-[16px] border-2 p-2 text-center transition-colors sm:min-h-[238px] md:p-3 ${isDone ? 'border-[#73aa7c] bg-[#eff8ef]' : 'border-[#ebe5ed] bg-white hover:border-[var(--line)] hover:bg-[#fcf9ff]'}`}>
+                <span className="grid min-h-[133px] w-full grow place-items-center rounded-xl bg-[#faf8fc] p-1.5"><Art name={chore.icon} size={134} className="max-h-[140px] max-w-full"/></span>
+                <span className="mt-2 min-h-6 text-[17px] font-black leading-tight">{chore.title}</span>
+                <span className="mt-1 flex min-h-8 items-center justify-center gap-0.5" aria-label={`${chore.stars} stars`}>
+                  {Array.from({ length: chore.stars }, (_, index) => <img key={index} src="/Icons/star-earned.svg" alt="" className="size-7 sm:size-[31px]"/>)}
+                </span>
+                {isDone && <span className="absolute right-1 top-1 rounded-full bg-[#49865b] px-2 py-0.5 text-[10px] font-black text-white">Done!</span>}
+                {completedChore === chore.id && <img src="/Icons/all-done.svg" alt="All done!" className="younger-completion-overlay absolute inset-0 m-auto size-[124px] drop-shadow-xl"/>}
+              </button>
+            })}
+          </div>
+        </section>
+      })}
+    </div>
+  </>
+}
+
+function blockIndex(name: string): number {
+  return name === 'Morning' ? 0 : name === 'After School' ? 1 : 2
+}
+
+function YoungerRewards({ kid, rewards, balance, onRedeem }: { kid: string; rewards: Reward[]; balance: number; onRedeem: (reward: Reward) => void }) {
+  return <>
+    <section className="mb-5 rounded-[24px] border border-[#e9def3] bg-[var(--tint)] p-5 sm:p-6">
+      <p className="text-[10px] font-black uppercase tracking-[.12em] text-[var(--accent)]">{kid}’s reward shop</p>
+      <h1 className="mt-1 text-[21px] font-black">Choose a treat!</h1>
+      <p className="mt-1 text-[13px] font-bold text-muted">You have {balance} stars to spend.</p>
+    </section>
+    <div className="grid grid-cols-2 gap-3 md:gap-4 xl:grid-cols-3">
+      {rewards.map(reward => {
+        const affordable = balance >= reward.stars
+        const visibleStars = Math.min(reward.stars, 10)
+        const filled = Math.min(balance, visibleStars)
+        return <article key={reward.id} className={`flex min-h-[224px] min-w-0 flex-col items-center rounded-[16px] border-2 p-2 text-center sm:min-h-[252px] sm:p-3 ${affordable ? 'border-[#ebe5ed] bg-white' : 'border-[#e7e1ea] bg-[#f7f5f8]'}`}>
+          <span className="grid min-h-[133px] w-full grow place-items-center rounded-xl bg-white p-1.5"><Art name={reward.icon} size={134} className="max-h-[140px] max-w-full"/></span>
+          <h2 className="mt-2 min-h-6 text-[17px] font-black leading-tight">{reward.title}</h2>
+          {reward.stars <= 10
+            ? <div className="mt-2 flex min-h-11 flex-wrap items-center justify-center gap-0.5" aria-label={`${filled} of ${reward.stars} stars available toward cost`}>
+              {Array.from({ length: reward.stars }, (_, index) => <img key={index} src={index < filled ? '/Icons/star-earned.svg' : '/Icons/star-empty.svg'} alt="" className="size-[25px] sm:size-7"/>)}
+            </div>
+            : <div className="mt-1 grid w-full justify-items-center gap-1"><div className="flex items-center gap-1.5"><img src={affordable ? '/Icons/star-earned.svg' : '/Icons/star-empty.svg'} alt="" className="size-11"/><span className="text-[17px] font-black tabular-nums">{Math.min(balance, reward.stars)}/{reward.stars}</span></div><Progress value={balance} max={reward.stars} color={affordable ? '#629a72' : '#9b77d1'} title={`Stars toward ${reward.title}`}/></div>}
+          <button type="button" className={`${primary} mt-2 w-full min-h-12 text-[14px]`} disabled={!affordable} onClick={() => onRedeem(reward)}>{affordable ? 'Choose!' : 'Keep earning'}</button>
+        </article>
+      })}
+      {rewards.length === 0 && <p className="col-span-full rounded-2xl bg-white p-6 text-center text-lg font-bold text-muted">Your parents can add rewards for you.</p>}
+    </div>
+  </>
 }
 
 export default function App() {
@@ -252,7 +382,7 @@ export default function App() {
   const [store, setStore] = useState<FamilyStore>(() => {
     const today = dayKey(new Date())
     const defaults: FamilyStore = {
-      version: 1,
+      version: 4,
       day: today,
       profiles: kids,
       activeProfile: amberly,
@@ -281,6 +411,14 @@ export default function App() {
   const [confirm, setConfirm] = useState<Reward | null>(null)
   const [toast, setToast] = useState('')
   const chosen = kids.find(k => k.name === active)
+  const activeProfile = store.profiles.find(profile => profile.name === active)
+  const activeGroup = activeProfile?.group ?? 'older'
+  const [iconMigrationMessage, setIconMigrationMessage] = useState('')
+  const [completedChore, setCompletedChore] = useState<string | null>(null)
+  const [sectionCelebration, setSectionCelebration] = useState<string | null>(null)
+  const [starFlights, setStarFlights] = useState<Array<{ id: string; x: number; y: number; dx: number; dy: number }>>([])
+  const balanceTarget = useRef<HTMLDivElement>(null)
+  const choreClickLocks = useRef(new Set<string>())
   const assigned = (name: string) => chores.filter(chore => chore.kids.includes(name))
   const count = (name: string, items: Chore[]) => items.filter(chore => done[completionKey(day, name, chore.id)] !== undefined).length
   const items = assigned(active)
@@ -307,6 +445,28 @@ export default function App() {
     const saved = store.day === day ? store : { ...store, day, activity: { ...store.activity, done: {} } }
     saveFamilyStore(saved)
   }, [day, store])
+  useEffect(() => {
+    let live = true
+    const migrateIcons = async () => {
+      const icons = new Map<string, string>()
+      const migrate = async (icon: string) => {
+        if (!isLegacyImageIcon(icon)) return icon
+        if (!icons.has(icon)) icons.set(icon, await saveLegacyIcon(icon))
+        return icons.get(icon)!
+      }
+      try {
+        const migratedChores = await Promise.all(store.chores.map(async chore => ({ ...chore, icon: await migrate(chore.icon) })))
+        const migratedRewards = await Promise.all(store.rewards.map(async reward => ({ ...reward, icon: await migrate(reward.icon) })))
+        if (live && (migratedChores.some((chore, index) => chore.icon !== store.chores[index].icon) || migratedRewards.some((reward, index) => reward.icon !== store.rewards[index].icon))) {
+          setStore(old => ({ ...old, chores: migratedChores, rewards: migratedRewards }))
+        }
+      } catch {
+        if (live) setIconMigrationMessage('A previously uploaded icon could not be migrated to browser media storage. Existing family data remains available; replace that icon in Parent Mode.')
+      }
+    }
+    void migrateIcons()
+    return () => { live = false }
+  }, [])
   useEffect(() => { if (!toast) return; const timer = window.setTimeout(() => setToast(''), 3200); return () => window.clearTimeout(timer) }, [toast])
   const toggle = (chore: Chore) => {
     const key = completionKey(day, active, chore.id)
@@ -329,6 +489,34 @@ export default function App() {
       return { ...old, activity: { ...old.activity, balances: { ...old.activity.balances, [kid]: (old.activity.balances[kid] ?? 0) + change }, entries: [entry, ...old.activity.entries] } }
     })
   }
+  const completeYoungerChore = (chore: Chore, buttonElement: HTMLButtonElement) => {
+    const key = completionKey(day, active, chore.id)
+    if (choreClickLocks.current.has(key)) return
+    choreClickLocks.current.add(key)
+    window.setTimeout(() => choreClickLocks.current.delete(key), 650)
+    const wasDone = done[key] !== undefined
+    const group = items.filter(item => item.block === chore.block)
+    const sectionWillFinish = !wasDone && count(active, group) === group.length - 1
+    if (wasDone) {
+      setCompletedChore(null)
+    } else {
+      const source = buttonElement.getBoundingClientRect()
+      const target = balanceTarget.current?.getBoundingClientRect()
+      if (target) {
+        const id = crypto.randomUUID()
+        setStarFlights(current => [...current, { id, x: source.left + source.width / 2, y: source.top + source.height / 2, dx: target.left + target.width / 2 - source.left - source.width / 2, dy: target.top + target.height / 2 - source.top - source.height / 2 }])
+        window.setTimeout(() => setStarFlights(current => current.filter(flight => flight.id !== id)), 900)
+      }
+      setCompletedChore(chore.id)
+      window.setTimeout(() => setCompletedChore(current => current === chore.id ? null : current), 1700)
+      if (sectionWillFinish) {
+        setSectionCelebration(blocks[chore.block].name)
+        setToast(`${blocks[chore.block].name} all done! Wonderful work, ${active}!`)
+        window.setTimeout(() => setSectionCelebration(current => current === blocks[chore.block].name ? null : current), 1500)
+      } else setToast(`You earned ${chore.stars} stars!`)
+    }
+    toggle(chore)
+  }
   const accent = { '--accent': chosen?.ink ?? '#634498', '--tint': chosen?.tint ?? '#f0e9fd', '--line': chosen?.line ?? '#9b77d1' } as CSSProperties
   const navButton = 'inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-3 text-sm font-extrabold'
 
@@ -339,7 +527,7 @@ export default function App() {
           <span className="relative grid size-11 place-items-center rounded-[14px] bg-[#eee5fc] text-[#6844a2]"><Line name="home" size={23}/><span className="absolute top-1 right-1 rounded-full bg-[#eee5fc]"><Line name="sparkle" size={12}/></span></span>
           <div><p className="text-xl leading-tight font-black tracking-tight">Family Nest</p><p className="text-sm font-semibold text-muted"><time dateTime={`${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`}>{new Intl.DateTimeFormat('en-US', { weekday: 'long', month: 'short', day: 'numeric' }).format(date)}</time></p></div>
         </div>
-        <div className="order-3 flex min-h-11 items-center gap-2 rounded-full border border-[#eee7f2] bg-[#faf8fc] px-2.5 font-extrabold sm:order-none">
+        <div ref={balanceTarget} className="order-3 flex min-h-11 items-center gap-2 rounded-full border border-[#eee7f2] bg-[#faf8fc] px-2.5 font-extrabold sm:order-none">
           {chosen ? <Avatar kid={chosen} size={30}/> : <span className="text-[#634498]"><Line name="people"/></span>}<span className="text-sm">{chosen?.name ?? 'Family'}</span>{chosen && <Stars value={balance} label/>}
         </div>
         <div className="contents lg:flex lg:items-center lg:gap-4">
@@ -352,7 +540,7 @@ export default function App() {
     </header>
 
     <main className="mx-auto max-w-[1440px] px-4 pt-5 pb-44 sm:px-7 lg:px-10 lg:pt-7">
-      {view === 'Calendar' ? <FamilyCalendar date={date}/> : view === 'Notes' ? <NotesTab/> : <section className="relative isolate mb-6 overflow-hidden rounded-[24px] border border-[#e9def3] bg-[var(--tint)] px-5 py-5 sm:px-7 lg:px-8">
+      {view === 'Calendar' ? <FamilyCalendar date={date}/> : view === 'Notes' ? <NotesTab/> : (view === 'Chores' || view === 'Rewards') && chosen && activeGroup === 'younger' ? null : <section className="relative isolate mb-6 overflow-hidden rounded-[24px] border border-[#e9def3] bg-[var(--tint)] px-5 py-5 sm:px-7 lg:px-8">
         <HeroArt/>
         <div className="relative sm:max-w-[calc(100%-250px)]">
           <span className="inline-flex items-center gap-1.5 rounded-full bg-white/75 px-2.5 py-1 text-xs font-black tracking-[0.12em] text-[var(--accent)] uppercase"><Line name={view === 'Rewards' ? 'gift' : 'sparkle'} size={14}/>{view === 'Rewards' ? 'The reward shop' : chosen ? 'Daily routine' : 'Family overview'}</span>
@@ -362,7 +550,7 @@ export default function App() {
         </div>
       </section>}
 
-      {view === 'Chores' && chosen && <>
+      {view === 'Chores' && chosen && activeGroup === 'older' && <>
         <div className="mb-3 flex flex-wrap items-end justify-between gap-2"><div><h2 className="text-[25px] leading-tight font-black tracking-tight">Today’s chores</h2><p className="mt-0.5 text-sm font-semibold text-muted">One little win at a time.</p></div><span className="hidden items-center gap-1.5 text-sm font-bold text-muted sm:inline-flex"><Art name="star" size={17}/>Earn stars as you go</span></div>
         <div className="grid gap-3.5 md:grid-cols-3 lg:gap-5">
           {blocks.map((block, index) => {
@@ -391,6 +579,17 @@ export default function App() {
         </div>
       </>}
 
+      {view === 'Chores' && chosen && activeGroup === 'younger' && <YoungerChores
+        kid={active}
+        chores={items}
+        done={done}
+        day={day}
+        count={count}
+        completedChore={completedChore}
+        celebratingSection={sectionCelebration}
+        onChoreTap={completeYoungerChore}
+      />}
+
       {!chosen && view !== 'Calendar' && view !== 'Notes' && <section>
         <h2 className="mb-1 text-[25px] font-black tracking-tight">{view === 'Chores' ? 'Today’s family progress' : 'Who’s shopping?'}</h2>
         <p className="mb-3 text-sm font-semibold text-muted">{view === 'Chores' ? 'Tap a profile to see their chores.' : 'Choose a profile to see what their stars can buy.'}</p>
@@ -403,7 +602,7 @@ export default function App() {
         })}</div>
       </section>}
 
-      {view === 'Rewards' && chosen && <section>
+      {view === 'Rewards' && chosen && activeGroup === 'older' && <section>
         <h2 className="mb-1 text-[25px] font-black tracking-tight">Pick a reward</h2>
         <p className="mb-3 text-sm font-semibold text-muted">Save up for something special, or claim a treat today.</p>
         <div className="grid gap-3.5 sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-5">
@@ -419,6 +618,8 @@ export default function App() {
           })}
         </div>
       </section>}
+
+      {view === 'Rewards' && chosen && activeGroup === 'younger' && <YoungerRewards kid={active} rewards={rewards.filter(reward => reward.kids.includes(active))} balance={balance} onRedeem={setConfirm}/>}
     </main>
 
     <nav aria-label="Family profiles" className="fixed inset-x-0 bottom-0 z-10 border-t border-[#ece5ee] bg-white shadow-[0_-5px_28px_#44265b0b]">
@@ -435,16 +636,67 @@ export default function App() {
     </nav>
 
     <div role="status" className="pointer-events-none fixed right-3 bottom-29 left-3 z-20 flex justify-center sm:bottom-24">{toast && <span className="rounded-full bg-[#352347] px-5 py-2.5 text-sm font-extrabold text-white shadow-lg">{toast}</span>}</div>
+    {iconMigrationMessage && <p role="status" className="fixed right-3 bottom-40 left-3 z-30 mx-auto max-w-2xl rounded-xl bg-[#faeae3] px-4 py-3 text-center text-sm font-bold text-[#944b38] shadow-lg">{iconMigrationMessage}</p>}
+    <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-40 overflow-hidden">{starFlights.map(flight => <img key={flight.id} src="/Icons/star-earned.svg" className="younger-star-flight absolute size-12" style={{ left: flight.x - 24, top: flight.y - 24, '--flight-x': `${flight.dx}px`, '--flight-y': `${flight.dy}px` } as CSSProperties} onAnimationEnd={() => setStarFlights(current => current.filter(item => item.id !== flight.id))}/>)}</div>
     {gate === 'pin' && <Pin close={() => setGate(null)} unlock={() => setGate('admin')}/>}
-    {gate === 'admin' && <Admin chores={chores} rewards={rewards} entries={entries} balances={balances} initialKid={active} close={() => setGate(null)}
+    {gate === 'admin' && <Admin chores={chores} rewards={rewards} profiles={store.profiles} entries={entries} balances={balances} initialKid={active} close={() => setGate(null)}
+      saveProfileGroup={(name, group) => setStore(old => ({ ...old, profiles: old.profiles.map(profile => profile.name === name ? { ...profile, group } : profile) }))}
+      addStarterItems={(name, starterChores, starterRewards, replaceIcons) => {
+        const replacementKeys = new Set(replaceIcons)
+        let addedChores = [...store.chores]
+        let addedRewards = [...store.rewards]
+        const migratedDone = { ...store.activity.done }
+        let added = 0
+        let swapped = 0
+        for (const starter of starterChores) {
+          const existing = addedChores.find(chore => chore.kids.includes(name) && chore.title.trim().toLowerCase() === starter.title.toLowerCase())
+          if (existing) {
+            if (replacementKeys.has(`chore:${starter.title}`) && existing.icon !== starter.icon) {
+              if (existing.kids.length === 1) addedChores = addedChores.map(chore => chore.id === existing.id ? { ...chore, icon: starter.icon } : chore)
+              else {
+                const newId = crypto.randomUUID()
+                const oldCompletionKey = completionKey(day, name, existing.id)
+                const newCompletionKey = completionKey(day, name, newId)
+                if (migratedDone[oldCompletionKey] !== undefined) { migratedDone[newCompletionKey] = migratedDone[oldCompletionKey]; delete migratedDone[oldCompletionKey] }
+                addedChores = addedChores.map(chore => chore.id === existing.id ? { ...chore, kids: chore.kids.filter(child => child !== name) } : chore)
+                addedChores.push({ ...existing, id: newId, icon: starter.icon, kids: [name] })
+              }
+              swapped += 1
+            }
+            continue
+          }
+          addedChores.push({ id: crypto.randomUUID(), ...starter, kids: [name] })
+          added += 1
+        }
+        for (const starter of starterRewards) {
+          const existing = addedRewards.find(reward => reward.kids.includes(name) && reward.title.trim().toLowerCase() === starter.title.toLowerCase())
+          if (existing) {
+            if (replacementKeys.has(`reward:${starter.title}`) && existing.icon !== starter.icon) {
+              if (existing.kids.length === 1) addedRewards = addedRewards.map(reward => reward.id === existing.id ? { ...reward, icon: starter.icon } : reward)
+              else {
+                addedRewards = addedRewards.map(reward => reward.id === existing.id ? { ...reward, kids: reward.kids.filter(child => child !== name) } : reward)
+                addedRewards.push({ ...existing, id: crypto.randomUUID(), icon: starter.icon, kids: [name] })
+              }
+              swapped += 1
+            }
+            continue
+          }
+          addedRewards.push({ id: crypto.randomUUID(), ...starter, kids: [name] })
+          added += 1
+        }
+        setStore(old => ({ ...old, chores: addedChores, rewards: addedRewards, activity: { ...old.activity, done: migratedDone } }))
+        setToast(`Starter kit added for ${name}: ${added} new items${swapped ? `, ${swapped} icons updated` : ''}.`)
+      }}
       saveChore={item => setStore(old => ({ ...old, chores: old.chores.some(c => c.id === item.id) ? old.chores.map(c => c.id === item.id ? item : c) : [...old.chores, item] }))}
       saveReward={item => setStore(old => ({ ...old, rewards: old.rewards.some(r => r.id === item.id) ? old.rewards.map(r => r.id === item.id ? item : r) : [...old.rewards, item] }))}
       deleteChore={id => setStore(old => ({ ...old, chores: old.chores.filter(chore => chore.id !== id) }))}
       deleteReward={id => setStore(old => ({ ...old, rewards: old.rewards.filter(reward => reward.id !== id) }))}
       fulfill={id => setStore(old => ({ ...old, activity: { ...old.activity, entries: old.activity.entries.map(entry => entry.id === id ? { ...entry, fulfilled: true } : entry) } }))}
       adjust={(kid, change, note) => moveStars(kid, change, note)}/>}
-    {confirm && <Modal title="Redeem reward?" close={() => setConfirm(null)}><div className="mb-4 grid size-16 place-items-center rounded-2xl" style={{ background: iconTint[confirm.icon] ?? '#fff3d7' }}><Art name={confirm.icon} size={44}/></div><p className="font-extrabold">Spend {confirm.stars} ★ on {confirm.title}?</p><p className="mt-1 text-sm text-muted">Your balance will go from {balance} ★ to {balance - confirm.stars} ★.</p><div className="mt-5 flex flex-wrap justify-end gap-2"><button className={softButton} onClick={() => setConfirm(null)}>Cancel</button><button className={primary} disabled={balance < confirm.stars} onClick={() => {
-      moveStars(active, -confirm.stars, confirm.title, true); setToast(`Claimed! ${confirm.title}`); setConfirm(null)
-    }}>Confirm redemption</button></div></Modal>}
+    {confirm && <Modal title={activeGroup === 'younger' ? 'Choose this reward?' : 'Redeem reward?'} close={() => setConfirm(null)} wide={activeGroup === 'younger'} compact={activeGroup === 'younger'}>
+      {activeGroup === 'younger'
+        ? <div className="grid justify-items-center gap-3 text-center"><Art name={confirm.icon} size={154} className="max-h-[min(32vh,210px)] max-w-full"/><h3 className="text-[21px] font-black">{confirm.title}</h3><p className="text-[14px] font-bold">Spend {confirm.stars} stars? You’ll have {balance - confirm.stars} left.</p><div className="grid w-full grid-cols-2 gap-3"><button type="button" className="min-h-14 rounded-2xl border-4 border-[#d9d2df] bg-white text-[21px] font-black" onClick={() => setConfirm(null)}>No</button><button type="button" className="min-h-14 rounded-2xl border-4 border-[#629a72] bg-[#e8f3e8] text-[21px] font-black text-[#376449]" disabled={balance < confirm.stars} onClick={() => { moveStars(active, -confirm.stars, confirm.title, true); setToast(`You chose ${confirm.title}!`); setConfirm(null) }}>Yes!</button></div></div>
+        : <><div className="mb-4 grid size-16 place-items-center rounded-2xl" style={{ background: iconTint[confirm.icon] ?? '#fff3d7' }}><Art name={confirm.icon} size={44}/></div><p className="font-extrabold">Spend {confirm.stars} ★ on {confirm.title}?</p><p className="mt-1 text-sm text-muted">Your balance will go from {balance} ★ to {balance - confirm.stars} ★.</p><div className="mt-5 flex flex-wrap justify-end gap-2"><button className={softButton} onClick={() => setConfirm(null)}>Cancel</button><button className={primary} disabled={balance < confirm.stars} onClick={() => { moveStars(active, -confirm.stars, confirm.title, true); setToast(`Claimed! ${confirm.title}`); setConfirm(null) }}>Confirm redemption</button></div></>}
+    </Modal>}
   </div>
 }
