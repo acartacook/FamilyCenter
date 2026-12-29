@@ -39,6 +39,7 @@ react(),
           ],
         },
         workbox: {
+          cacheId: 'family-nest-v2-younger-groups',
           navigateFallback: 'index.html',
           globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
         },

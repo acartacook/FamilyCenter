@@ -61,7 +61,9 @@ The OAuth client ID is public configuration; never put a client secret in this f
 
 ## Data and offline use
 
-Profiles, chores, rewards, daily completion state, star balances, transaction history, and uploaded custom icons are stored in the browser's local storage on that device. Uploaded PNG, JPEG, and WebP icons are resized and compressed before being saved. Data is not synced between devices. Clearing the browser's site data removes the saved family data. The service worker precaches the app shell for offline launch after the first successful online visit.
+Profiles, including each child's Younger/Older experience, chores, rewards, daily completion state, star balances, and transaction history are stored in the browser's local storage on that device. Uploaded chore and reward images are resized to 512px and stored as blobs in IndexedDB. Legacy uploaded images are migrated on startup. This data is not synced between devices. Clearing the browser's site data removes the saved family data. The service worker precaches the app shell, starter images, and completion/star artwork for offline launch after the first successful online visit.
+
+Parents can switch a child's age group and use **Add starter items** in Parent Mode to preview, customize, and assign the bundled picture chores and rewards. Older remains the default for existing profiles. A child cannot change their own age group.
 
 ## Useful scripts
 

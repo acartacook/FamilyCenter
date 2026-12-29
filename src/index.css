@@ -18,6 +18,28 @@
     outline-offset: 2px;
   }
 
+  @keyframes younger-complete-pop {
+    0% { opacity: 0; transform: scale(.55) rotate(-12deg); }
+    28% { opacity: 1; transform: scale(1.08) rotate(5deg); }
+    65% { opacity: 1; transform: scale(1) rotate(0); }
+    100% { opacity: 0; transform: scale(.92) translateY(-8px); }
+  }
+
+  @keyframes younger-star-flight {
+    0% { opacity: 0; transform: translate(0, 0) scale(1); }
+    12% { opacity: 1; }
+    82% { opacity: 1; }
+    100% { opacity: 0; transform: translate(var(--flight-x), var(--flight-y)) scale(.38); }
+  }
+
+  .younger-completion-overlay {
+    animation: younger-complete-pop 1.55s ease-out both;
+  }
+
+  .younger-star-flight {
+    animation: younger-star-flight 850ms cubic-bezier(.2,.75,.25,1) both;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     *,
     *::before,
@@ -26,6 +48,16 @@
       animation-iteration-count: 1 !important;
       scroll-behavior: auto !important;
       transition-duration: 0.01ms !important;
+    }
+
+    .younger-completion-overlay {
+      animation: none !important;
+      opacity: 1;
+      transform: none;
+    }
+
+    .younger-star-flight {
+      display: none !important;
     }
   }
 }
