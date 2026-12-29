@@ -1,6 +1,7 @@
 import { defineConfig, type HtmlTagDescriptor, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
+import { VitePWA } from 'vite-plugin-pwa'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -21,6 +22,27 @@ export default defineConfig(({ mode }) => {
     plugins: [
 react(),
       tailwindcss(),
+      VitePWA({
+        registerType: 'autoUpdate',
+        includeAssets: ['pwa-icon.svg', 'pwa-icon-192.svg', 'pwa-icon-512.svg'],
+        manifest: {
+          name: 'Family Nest',
+          short_name: 'Family Nest',
+          description: 'Family routines, chores, stars, and rewards.',
+          theme_color: '#ffffff',
+          background_color: '#faf9f6',
+          display: 'standalone',
+          orientation: 'landscape',
+          icons: [
+            { src: '/pwa-icon-192.svg', sizes: '192x192', type: 'image/svg+xml', purpose: 'any maskable' },
+            { src: '/pwa-icon-512.svg', sizes: '512x512', type: 'image/svg+xml', purpose: 'any maskable' },
+          ],
+        },
+        workbox: {
+          navigateFallback: 'index.html',
+          globPatterns: ['**/*.{js,css,html,svg,png,ico,woff2}'],
+        },
+      }),
       figmaSiteConfiguration(siteConfiguration),
       figmaPublicDirSync(),
       figmaErrorOverlayReplay(),

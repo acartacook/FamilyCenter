@@ -1,61 +1,70 @@
 # Family Nest
+Family Nest is a family routine dashboard for tracking chores, earning stars, and redeeming rewards. It is built with React, Vite, and Tailwind CSS, and can be installed as a landscape Progressive Web App (PWA).
 
-Family Nest is a family routine dashboard built with React, Vite, and Tailwind CSS.
+## Requirements
 
-## Run the app
+- Node.js 22 (see `.mise.toml`)
+- pnpm
 
-Requirements: Node.js 22 and pnpm.
+## Launch locally
+
+1. Open a terminal in the project directory.
+2. Install dependencies:
+
+   ```sh
+   pnpm install
+   ```
+
+3. Start the development server:
+
+   ```sh
+   pnpm dev
+   ```
+
+4. Open the URL printed by Vite. The configured default port is `8443`; the `PORT` environment variable can override it.
+
+When opened inside Figma Make, the development server is normally started for you; use the workspace preview instead of starting a second server.
+
+## Production build
+
+Build the optimized app and generated PWA service worker:
 
 ```sh
-pnpm install
-pnpm dev
+pnpm build
 ```
 
-Open the local URL Vite prints (the default port is `8443`). Run a production build with `pnpm build` and preview it with `pnpm preview`.
+To serve the production build locally:
 
-## Google Calendar / Nest calendar
+```sh
+pnpm preview
+```
 
-The **Calendar** tab can sync the Google account's **primary calendar**, used as the Nest calendar in Family Nest. It adds Google events to the Today and This week lists, refreshes while the Calendar tab is open, and supports adding, editing, and deleting events.
+Open the preview URL printed by Vite. PWA installation requires a secure context: use HTTPS when deployed, or `localhost` for local testing. On Android, open the app in a supported browser and use its install option to add Family Nest to the home screen.
 
-1. In Google Cloud Console, enable the **Google Calendar API**.
-2. Configure the OAuth consent screen. Create an OAuth 2.0 client ID with application type **Web application** and add the exact authorized JavaScript origins, including `http://localhost:8443` for local development and your deployed HTTPS origin.
-3. Add `VITE_GOOGLE_CLIENT_ID=your-web-client-id.apps.googleusercontent.com` to the root `.env.local` file. The example variable is in `.env.example`.
-4. Restart Vite, open **Calendar**, then select **Connect Google Calendar** and approve access. Use **Sync now** to refresh immediately.
+## Google Calendar setup
 
-The client ID is public configuration; do not add a client secret. Calendar access tokens stay in memory, so reconnect after a reload or when the token expires. Calendar syncing and event changes need an internet connection.
+Calendar sync uses browser OAuth and the Google Calendar API. Connected Family Nest users can read the current week and add, edit, or delete events directly on their Google Calendar **primary calendar**. Google-side changes are refreshed while the Calendar view is open; use **Sync now** to refresh immediately.
 
-## Notes and checklist email
+1. In Google Cloud Console, enable the **Google Calendar API** for your project.
+2. Configure the OAuth consent screen and add your Google account as a test user if the app is in testing mode.
+3. Create an OAuth 2.0 client ID with application type **Web application**. Add the exact app origins under **Authorized JavaScript origins**, for example `http://localhost:8443` for local use and your deployed HTTPS origin.
+4. Copy the client ID (not a client secret) into a root-level `.env.local` file:
 
-The **Notes** tab stores checklists in this browser's local storage. To send a checklist, the app calls a small server-side email service; the Resend API key and actual sender address stay on the server and are never bundled into the Vite app.
-
-### Configure the app
-
-Copy `.env.example` to `.env.local` and set:
-
-- `VITE_NOTES_FROM_EMAIL`: sender label displayed in the app. It must match the sender configured on the email service.
-- `VITE_NOTES_EMAIL_ENDPOINT`: the email service URL ending in `/api/send-checklist`.
-
-Restart Vite after changing frontend environment variables. `VITE_` values are public and must not contain API keys or secrets.
-
-### Deploy the email service on Google Cloud Run
-
-1. Create a Resend account, verify the sending domain, and create an API key with permission to send email.
-2. Store the API key in Google Secret Manager:
-
-   ```sh
-   gcloud secrets create resend-api-key --replication-policy=automatic
-   gcloud secrets versions add resend-api-key --data-file=-
+   ```dotenv
+   VITE_GOOGLE_CLIENT_ID=your-web-client-id.apps.googleusercontent.com
    ```
 
-   When prompted, paste the Resend API key, then finish input with Ctrl+Z followed by Enter in PowerShell (or Ctrl+D on macOS/Linux).
-3. Deploy the service from the repository root:
+5. Restart the Vite server, open **Calendar**, then choose **Connect Google Calendar** and authorize access.
 
-   ```sh
-   gcloud run deploy family-notes-mailer --source email-service --region YOUR_REGION --allow-unauthenticated --set-env-vars "^|^NOTES_FROM_EMAIL=Family Nest <checklists@your-verified-domain.example>|ALLOWED_ORIGINS=http://localhost:8443,https://your-app.example" --set-secrets "RESEND_API_KEY=resend-api-key:latest"
-   ```
+The OAuth client ID is public configuration; never put a client secret in this frontend app. Access tokens are held in memory only, so reconnect after a reload or when Google authorization expires. Calendar changes require an internet connection. This frontend-only setup does not run background sync while the app is closed.
 
-   Replace the region, verified sender, and allowed origins with your values. Cloud Run prints the service URL after deployment.
-4. Set `VITE_NOTES_EMAIL_ENDPOINT` to `https://YOUR_CLOUD_RUN_URL/api/send-checklist` in the app's deployment environment. Set `VITE_NOTES_FROM_EMAIL` to the same sender address, then rebuild/redeploy the Vite frontend.
-5. For local testing, run the email service with `node email-service/server.mjs` and provide its server-only variables in the shell environment. Set the allowed origin to `http://localhost:8443` and the frontend endpoint to `http://localhost:8080/api/send-checklist`.
+## Data and offline use
 
-The server checks recipient and checklist data, limits sends per IP, restricts browser origins, and uses the server-configured sender. The rate limiter is per running instance; for a public launch with significant traffic, put a managed rate limiter or Cloud Armor in front of the endpoint. Never commit `.env.local`, the Resend API key, or any other secret.
+Profiles, chores, rewards, daily completion state, star balances, transaction history, and uploaded custom icons are stored in the browser's local storage on that device. Uploaded PNG, JPEG, and WebP icons are resized and compressed before being saved. Data is not synced between devices. Clearing the browser's site data removes the saved family data. The service worker precaches the app shell for offline launch after the first successful online visit.
+
+## Useful scripts
+
+- `pnpm dev` — start the Vite development server with hot reload
+- `pnpm build` — create the production bundle in `dist/`
+- `pnpm preview` — preview the production bundle locally
+- `pnpm format` — format project files with oxfmt
